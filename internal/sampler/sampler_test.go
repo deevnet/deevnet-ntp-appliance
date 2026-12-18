@@ -30,7 +30,11 @@ type sink struct {
 	events  []store.Event
 }
 
-func (s *sink) AddMinute(m store.Minute) { s.mu.Lock(); s.minutes = append(s.minutes, m); s.mu.Unlock() }
+func (s *sink) AddMinute(m store.Minute) {
+	s.mu.Lock()
+	s.minutes = append(s.minutes, m)
+	s.mu.Unlock()
+}
 func (s *sink) AddEvent(_ context.Context, e store.Event) error {
 	s.mu.Lock()
 	s.events = append(s.events, e)
@@ -126,5 +130,44 @@ func TestFoldWithoutPulse(t *testing.T) {
 	m := Fold([]Sample{{T: time.Unix(60, 0), Level: health.Red}, {T: time.Unix(75, 0), Level: health.Amber}})
 	if m.Offset != nil || m.Jitter != nil || m.Level != "red" || m.N != 2 {
 		t.Fatalf("%+v", m)
+	}
+}
+
+// The PPS wire pulled at the GPS end, left dangling from the Pi: it picks up
+// mains hum, and chronyd keeps the pulse selected. The edge rate turns the
+// console red and logs it, and recovery is logged too.
+func TestPulseInputNoise(t *testing.T) {
+	s, _, _, k := setup()
+	rates := []float64{1, 1, 64, 1}
+	i := 0
+	s.cfg.PulseRate = func(time.Time) (float64, bool, error) {
+		if i == 0 {
+			i++
+			return 0, false, nil // the first read has no rate
+		}
+		r := rates[i-1]
+		i++
+		return r, true, nil
+	}
+	ctx := context.Background()
+	t0 := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	want := []health.Level{health.Green, health.Green, health.Green, health.Red, health.Green}
+	for n, w := range want {
+		s.Step(ctx, t0.Add(time.Duration(n)*16*time.Second))
+		if got := s.Latest().Health; got.Level != w || !got.PulseSelected {
+			t.Fatalf("step %d: %+v, want %s with chrony still on the pulse", n, got, w)
+		}
+	}
+	kinds := map[string]int{}
+	for _, e := range k.events {
+		kinds[e.Kind+":"+e.From+">"+e.To]++
+	}
+	for _, w := range []string{"health:green>red", "health:red>green", "signal:ok>noise", "signal:noise>ok"} {
+		if kinds[w] != 1 {
+			t.Errorf("event %s logged %d times; all: %v", w, kinds[w], kinds)
+		}
+	}
+	if kinds["pulse:selected>lost"] != 0 {
+		t.Errorf("chrony never dropped the pulse; no pulse event expected: %v", kinds)
 	}
 }

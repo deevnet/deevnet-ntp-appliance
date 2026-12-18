@@ -68,6 +68,8 @@ function renderState(s) {
   const sm = s.sample;
   document.getElementById("t-offset").textContent = fmtSeconds(sm.offset);
   document.getElementById("t-jitter").textContent = fmtSeconds(sm.jitter);
+  document.getElementById("t-edges").textContent =
+    s.pulse_rate == null ? "–" : s.pulse_rate.toFixed(s.pulse_rate < 10 ? 2 : 0);
   document.getElementById("t-stratum").textContent = sm.stratum || "–";
   document.getElementById("t-source").textContent = s.health.source || "–";
   document.getElementById("t-fix").textContent = fixName(s.fix);

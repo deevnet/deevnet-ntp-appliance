@@ -54,7 +54,9 @@ type Snapshot struct {
 	ChronyErr string         `json:"chrony_error,omitempty"`
 	GPS       gpsd.State     `json:"gps"`
 	Fix       int            `json:"fix"`
-	Sample    Sample         `json:"sample"`
+	// Edges a second on the pulse's input, when measured.
+	PulseRate *float64 `json:"pulse_rate"`
+	Sample    Sample   `json:"sample"`
 }
 
 // Config sets the sampler's timing and names.
@@ -66,6 +68,9 @@ type Config struct {
 	PulseName  string
 	Thresholds health.Thresholds
 	Version    string
+	// PulseRate reads the pulse's input edges a second (pps.Counter.Rate);
+	// nil leaves the wire unjudged.
+	PulseRate func(time.Time) (float64, bool, error)
 }
 
 // Sampler holds the live state.
@@ -82,6 +87,8 @@ type Sampler struct {
 	minute  []Sample
 	prev    *health.Result
 	prevFix int
+
+	rateErrLogged bool
 }
 
 // New returns a sampler; nothing runs until Run.
@@ -141,10 +148,21 @@ func (s *Sampler) Step(ctx context.Context, now time.Time) {
 	cancel()
 	g := s.gps.State()
 	fix := g.FixMode(now, s.cfg.FixMaxAge)
-	res := health.Evaluate(health.Input{Chrony: st, ChronyErr: err, Fix: fix, PulseName: s.cfg.PulseName}, s.cfg.Thresholds)
+	var rate *float64
+	if s.cfg.PulseRate != nil {
+		r, ok, rerr := s.cfg.PulseRate(now)
+		if rerr != nil && !s.rateErrLogged {
+			s.logf("pps: %v", rerr)
+			s.rateErrLogged = true
+		}
+		if ok {
+			rate = &r
+		}
+	}
+	res := health.Evaluate(health.Input{Chrony: st, ChronyErr: err, Fix: fix, PulseName: s.cfg.PulseName, PulseRate: rate}, s.cfg.Thresholds)
 
 	smp := Sample{T: now, Level: res.Level, SatsUsed: g.Used(), SatsSeen: len(g.Satellites), Fix: fix}
-	snap := &Snapshot{T: now, Health: res, GPS: g, Fix: fix}
+	snap := &Snapshot{T: now, Health: res, GPS: g, Fix: fix, PulseRate: rate}
 	if err != nil {
 		snap.ChronyErr = err.Error()
 	} else {
@@ -191,11 +209,27 @@ func (s *Sampler) changes(ctx context.Context, now time.Time, a health.Result, a
 			s.event(ctx, now, "pulse", "selected", "lost", fmt.Sprintf("chrony stopped using the pulse; now %s", orNothing(b.Source)))
 		}
 	}
+	// An unknown signal (the first reading, or the counter unreadable) is not
+	// a change of the wire's state.
+	if a.PulseSignal != b.PulseSignal && a.PulseSignal != health.SignalUnknown && b.PulseSignal != health.SignalUnknown {
+		s.event(ctx, now, "signal", a.PulseSignal, b.PulseSignal, signalDetail(b.PulseSignal))
+	}
 	if aFix != bFix {
 		s.event(ctx, now, "fix", fixName(aFix), fixName(bFix), "")
 	}
 	if a.Source != b.Source {
 		s.event(ctx, now, "source", orNothing(a.Source), orNothing(b.Source), "")
+	}
+}
+
+func signalDetail(sig string) string {
+	switch sig {
+	case health.SignalNoise:
+		return "the pulse's input is noise, not one edge a second"
+	case health.SignalNone:
+		return "no edges on the pulse's input"
+	default:
+		return "one edge a second on the pulse's input"
 	}
 }
 

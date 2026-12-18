@@ -18,6 +18,7 @@ import (
 	"github.com/deevnet/deevnet-ntp-appliance/internal/chrony"
 	"github.com/deevnet/deevnet-ntp-appliance/internal/gpsd"
 	"github.com/deevnet/deevnet-ntp-appliance/internal/health"
+	"github.com/deevnet/deevnet-ntp-appliance/internal/pps"
 	"github.com/deevnet/deevnet-ntp-appliance/internal/sampler"
 	"github.com/deevnet/deevnet-ntp-appliance/internal/store"
 	"github.com/deevnet/deevnet-ntp-appliance/internal/version"
@@ -41,6 +42,7 @@ func run() error {
 		gpsdAddr   = flag.String("gpsd", "127.0.0.1:2947", "gpsd")
 		clientsDir = flag.String("clients-dir", "/run/deevnet-ntp-appliance", "where the root timer writes the client list")
 		pulse      = flag.String("pulse", "PPS", "the name chronyd gives the pulse's reference clock")
+		ppsAssert  = flag.String("pps-assert", pps.DefaultPath, "the kernel's assert record for the pulse's input, to count its edges; empty to skip")
 		interval   = flag.Duration("interval", 16*time.Second, "time between readings")
 		flushEvery = flag.Duration("flush", 5*time.Minute, "time between writes to the card")
 		retention  = flag.Duration("retention", 30*24*time.Hour, "how long history is kept")
@@ -70,6 +72,10 @@ func run() error {
 	gps := &gpsd.Follower{Addr: *gpsdAddr}
 	go gps.Run(ctx, log.Printf)
 
+	var pulseRate func(time.Time) (float64, bool, error)
+	if *ppsAssert != "" {
+		pulseRate = (&pps.Counter{Path: *ppsAssert}).Rate
+	}
 	smp := sampler.New(sampler.Config{
 		Interval:   *interval,
 		FlushEvery: *flushEvery,
@@ -78,6 +84,7 @@ func run() error {
 		PulseName:  *pulse,
 		Thresholds: health.Default,
 		Version:    version.Version,
+		PulseRate:  pulseRate,
 	}, chrony.Reader{Addr: *chronyAddr}, gps, st, log.Printf)
 	done := make(chan struct{})
 	go func() {

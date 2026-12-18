@@ -73,15 +73,15 @@ func (s State) FixMode(now time.Time, maxAge time.Duration) int {
 }
 
 type report struct {
-	Class      string           `json:"class"`
-	Device     string           `json:"device"`
-	Mode       int              `json:"mode"`
-	Time       string           `json:"time"`
-	EPH        float64          `json:"eph"`
-	EPT        float64          `json:"ept"`
-	Satellites *[]skySatellite  `json:"satellites"`
-	Devices    []deviceReport   `json:"devices"`
-	Driver     string           `json:"driver"`
+	Class      string          `json:"class"`
+	Device     string          `json:"device"`
+	Mode       int             `json:"mode"`
+	Time       string          `json:"time"`
+	EPH        float64         `json:"eph"`
+	EPT        float64         `json:"ept"`
+	Satellites *[]skySatellite `json:"satellites"`
+	Devices    []deviceReport  `json:"devices"`
+	Driver     string          `json:"driver"`
 }
 
 type skySatellite struct {

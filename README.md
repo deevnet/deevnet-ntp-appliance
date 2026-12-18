@@ -14,6 +14,9 @@ the project is the [NTP Appliance](https://docs.deevnet.net/docs/roadmap/stratum
 - **Judges each reading green, amber or red.** Green is a 3D fix, the pulse selected, stratum 1 and
   the pulse's standard deviation under 5 µs; amber is no fix while the pulse holds, or 5–50 µs;
   red is the pulse not selected, chrony unsynchronised or not answering, or over 50 µs.
+- **Counts the pulse's edges itself.** The kernel's counter for `/dev/pps0` should rise by one a
+  second. Many more is a loose wire picking up mains hum, which chrony averages to about zero and
+  keeps selected; none is no pulse. Either is red, and logged as a `signal` event.
 - **Keeps the last hour in memory and one row a minute in SQLite**, written in batches every 5
   minutes and deleted after 30 days. Every change of state is an event.
 - **Serves the console and `/api/v1` over HTTPS only.** Without its certificate it does not
@@ -65,6 +68,7 @@ Its flags, with their defaults:
 | `-gpsd` | `127.0.0.1:2947` |
 | `-clients-dir` | `/run/deevnet-ntp-appliance` |
 | `-pulse` | `PPS` (the name chrony gives the pulse's refclock) |
+| `-pps-assert` | `/sys/class/pps/pps0/assert` (the kernel's edge counter; empty to skip the check) |
 | `-interval`, `-flush`, `-retention` | `16s`, `5m`, `720h` |
 
 ## Building and releasing
