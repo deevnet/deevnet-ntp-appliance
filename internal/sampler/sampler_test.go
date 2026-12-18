@@ -171,3 +171,25 @@ func TestPulseInputNoise(t *testing.T) {
 		t.Errorf("chrony never dropped the pulse; no pulse event expected: %v", kinds)
 	}
 }
+
+// chrony keeps a pulse whose samples have stopped as its reference, coasting:
+// the event says so, rather than "now PPS".
+func TestCoastingEvent(t *testing.T) {
+	s, c, _, k := setup()
+	ctx := context.Background()
+	t0 := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	s.Step(ctx, t0)
+	st := locked()
+	st.Sources[0].LastRx = 300
+	c.st = st
+	s.Step(ctx, t0.Add(16*time.Second))
+	var got string
+	for _, e := range k.events {
+		if e.Kind == "pulse" {
+			got = e.Detail
+		}
+	}
+	if got != "chrony has taken no new pulse sample; it is coasting on the last" {
+		t.Fatalf("pulse event %q; all %+v", got, k.events)
+	}
+}

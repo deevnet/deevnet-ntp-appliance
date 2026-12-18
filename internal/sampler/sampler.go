@@ -216,7 +216,12 @@ func (s *Sampler) changes(ctx context.Context, now time.Time, a health.Result, a
 		if b.PulseSelected {
 			s.event(ctx, now, "pulse", "lost", "selected", "chrony selected the pulse")
 		} else {
-			s.event(ctx, now, "pulse", "selected", "lost", fmt.Sprintf("chrony stopped using the pulse; now %s", orNothing(b.Source)))
+			detail := fmt.Sprintf("chrony stopped using the pulse; now %s", orNothing(b.Source))
+			if b.Source == s.cfg.PulseName {
+				// Still its reference, but with no new samples (health's stale rule).
+				detail = "chrony has taken no new pulse sample; it is coasting on the last"
+			}
+			s.event(ctx, now, "pulse", "selected", "lost", detail)
 		}
 	}
 	// An unknown signal (the first reading, or the counter unreadable) is not
