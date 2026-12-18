@@ -65,6 +65,20 @@ function renderState(s) {
   const ul = document.getElementById("reasons");
   ul.replaceChildren(...(s.health.reasons || []).map((r) => el("li", r)));
 
+  const chain = document.getElementById("chain");
+  chain.replaceChildren(...(s.health.chain || []).map((l) => {
+    const li = el("li");
+    li.className = l.ok ? "ok" : "bad";
+    const mark = el("span", l.ok ? "✓" : "✗");
+    mark.className = "mark";
+    mark.setAttribute("aria-hidden", "true");
+    const name = el("strong", l.name);
+    const detail = el("span", ": " + (l.ok ? "" : "broken, ") + l.detail);
+    detail.className = "detail";
+    li.append(mark, name, detail);
+    return li;
+  }));
+
   const sm = s.sample;
   document.getElementById("t-offset").textContent = fmtSeconds(sm.offset);
   document.getElementById("t-jitter").textContent = fmtSeconds(sm.jitter);

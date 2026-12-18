@@ -62,6 +62,15 @@ h2 { font-size: 16px; margin: 24px 0 8px; }
 .badge[data-level="red"] .icon { background: var(--critical); }
 .reasons { margin: 0; padding-left: 18px; color: var(--text-primary); }
 
+.small { font-size: 13px; font-weight: 600; margin: 0 0 6px; color: var(--text-secondary); }
+.chain { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 4px; padding: 0; list-style: none; }
+.chain li { background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; font-size: 13px; }
+.chain .mark { display: inline-block; width: 16px; height: 16px; line-height: 16px; text-align: center; border-radius: 50%;
+  color: #ffffff; font-size: 11px; font-weight: 700; margin-right: 6px; }
+.chain .ok .mark { background: var(--good); }
+.chain .bad .mark { background: var(--critical); }
+.chain .bad { border-color: var(--critical); }
+.chain .detail { color: var(--text-secondary); }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
 .tile { background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
 .tlabel { font-size: 12px; color: var(--text-secondary); }

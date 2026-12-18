@@ -2,7 +2,9 @@ package health
 
 import (
 	"errors"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/deevnet/deevnet-ntp-appliance/internal/chrony"
 )
@@ -38,6 +40,7 @@ func TestEvaluate(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			c.in.PulseName = "PPS"
+			c.in.GPSConnected, c.in.GPSReportAge = true, time.Second
 			r := Evaluate(c.in, Default)
 			if r.Level != c.want {
 				t.Fatalf("level %s, want %s (%v)", r.Level, c.want, r.Reasons)
@@ -81,10 +84,73 @@ func TestPulseRate(t *testing.T) {
 		{rate(0), Red, SignalNone},
 	} {
 		good := &chrony.Source{Name: "PPS", Selected: true, StdDev: 0.2e-6, Samples: 8}
-		in := Input{Chrony: status(good, "PPS", 1), Fix: 3, PulseName: "PPS", PulseRate: c.rate}
+		in := Input{Chrony: status(good, "PPS", 1), Fix: 3, PulseName: "PPS", PulseRate: c.rate, GPSConnected: true, GPSReportAge: time.Second}
 		r := Evaluate(in, Default)
 		if r.Level != c.level || r.PulseSignal != c.sig || !r.PulseSelected {
 			t.Errorf("rate %v: %+v", c.rate, r)
 		}
 	}
+}
+
+// The chain from the GPS to chronyd: each link that breaks is red, with the
+// link named, even where chronyd still claims the pulse.
+func TestChain(t *testing.T) {
+	ok := func() Input {
+		pulse := &chrony.Source{Name: "PPS", Selected: true, StdDev: 0.2e-6, Samples: 8, LastRx: 10}
+		st := status(pulse, "PPS", 1)
+		st.Sources[0].Samples, st.Sources[0].LastRx = 8, 5 // NMEA, fed by gpsd
+		return Input{Chrony: st, Fix: 3, PulseName: "PPS", NMEAName: "NMEA", PulseRate: rate(1), GPSConnected: true, GPSReportAge: time.Second}
+	}
+	cases := []struct {
+		name   string
+		change func(*Input)
+		level  Level
+		reason string // a reason that must be there
+		broken string // the link that must show broken
+	}{
+		{"all well", func(*Input) {}, Green, "", ""},
+		{"gpsd stopped", func(in *Input) { in.GPSConnected = false }, Red, "gpsd is not answering", "gpsd"},
+		{"GPS silent", func(in *Input) { in.GPSReportAge = 40 * time.Second }, Red, "gpsd has sent no report for 40 s: is the GPS powered?", "gpsd"},
+		{"gpsd stopped feeding chrony", func(in *Input) { in.Chrony.Sources[0].LastRx = 300 }, Red,
+			"gpsd is not passing the time to chrony: its last NMEA sample is 300 s old", "gpsd → chrony"},
+		{"chrony coasting on a stale pulse", func(in *Input) { in.Chrony.Sources[1].LastRx = 344 }, Red,
+			"chrony has taken no pulse sample for 344 s; it is coasting on the last", "chrony's pulse sample"},
+		{"chrony stopped", func(in *Input) { in.ChronyErr = errors.New("refused") }, Red, "chrony is not answering", "chrony"},
+		{"no pulse, no fix", func(in *Input) { in.PulseRate = rate(0); in.Fix = 1 }, Red, "no 3D fix", "pulse on the wire"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			in := ok()
+			c.change(&in)
+			r := Evaluate(in, Default)
+			if r.Level != c.level {
+				t.Fatalf("level %s, want %s: %v", r.Level, c.level, r.Reasons)
+			}
+			if c.reason != "" && !contains(r.Reasons, c.reason) {
+				t.Errorf("reasons %q lack %q", r.Reasons, c.reason)
+			}
+			for _, l := range r.Chain {
+				if l.Name == c.broken && l.OK {
+					t.Errorf("link %s shows well: %+v", l.Name, r.Chain)
+				}
+				if l.Name != c.broken && !l.OK && c.broken != "pulse on the wire" {
+					t.Errorf("link %s shows broken too: %+v", l.Name, r.Chain)
+				}
+			}
+			for _, reason := range r.Reasons {
+				if strings.Contains(reason, "still holds") && c.name == "no pulse, no fix" {
+					t.Errorf("says the pulse still holds with no pulse: %q", r.Reasons)
+				}
+			}
+		})
+	}
+}
+
+func contains(xs []string, want string) bool {
+	for _, x := range xs {
+		if x == want {
+			return true
+		}
+	}
+	return false
 }

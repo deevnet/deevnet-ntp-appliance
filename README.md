@@ -17,6 +17,10 @@ the project is the [NTP Appliance](https://docs.deevnet.net/docs/roadmap/stratum
 - **Counts the pulse's edges itself.** The kernel's counter for `/dev/pps0` should rise by one a
   second. Many more is a loose wire picking up mains hum, which chrony averages to about zero and
   keeps selected; none is no pulse. Either is red, and logged as a `signal` event.
+- **Shows the chain from the GPS to the clock, link by link.** gpsd reporting; the pulse on the
+  wire; chrony answering; gpsd still passing the time of day to chrony (it can stop while still
+  reporting); and chrony still taking pulse samples (with `prefer`, chrony keeps a pulse selected
+  long after its samples stop, coasting on the last). A broken link is red, and named.
 - **Keeps the last hour in memory and one row a minute in SQLite**, written in batches every 5
   minutes and deleted after 30 days. Every change of state is an event.
 - **Serves the console and `/api/v1` over HTTPS only.** Without its certificate it does not
@@ -68,6 +72,7 @@ Its flags, with their defaults:
 | `-gpsd` | `127.0.0.1:2947` |
 | `-clients-dir` | `/run/deevnet-ntp-appliance` |
 | `-pulse` | `PPS` (the name chrony gives the pulse's refclock) |
+| `-nmea` | `NMEA` (the name chrony gives the NMEA refclock gpsd feeds; empty to skip that check) |
 | `-pps-assert` | `/sys/class/pps/pps0/assert` (the kernel's edge counter; empty to skip the check) |
 | `-interval`, `-flush`, `-retention` | `16s`, `5m`, `720h` |
 

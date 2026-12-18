@@ -42,6 +42,7 @@ func run() error {
 		gpsdAddr   = flag.String("gpsd", "127.0.0.1:2947", "gpsd")
 		clientsDir = flag.String("clients-dir", "/run/deevnet-ntp-appliance", "where the root timer writes the client list")
 		pulse      = flag.String("pulse", "PPS", "the name chronyd gives the pulse's reference clock")
+		nmea       = flag.String("nmea", "NMEA", "the name chronyd gives the NMEA reference clock gpsd feeds; empty to skip checking that feed")
 		ppsAssert  = flag.String("pps-assert", pps.DefaultPath, "the kernel's assert record for the pulse's input, to count its edges; empty to skip")
 		interval   = flag.Duration("interval", 16*time.Second, "time between readings")
 		flushEvery = flag.Duration("flush", 5*time.Minute, "time between writes to the card")
@@ -82,6 +83,7 @@ func run() error {
 		Live:       time.Hour,
 		FixMaxAge:  10 * time.Second,
 		PulseName:  *pulse,
+		NMEAName:   *nmea,
 		Thresholds: health.Default,
 		Version:    version.Version,
 		PulseRate:  pulseRate,

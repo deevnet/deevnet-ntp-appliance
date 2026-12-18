@@ -66,6 +66,9 @@ type Config struct {
 	Live       time.Duration // samples kept in memory
 	FixMaxAge  time.Duration // a fix report older than this is no fix
 	PulseName  string
+	// The name chronyd gives the NMEA reference clock gpsd feeds; empty
+	// skips the check of that feed.
+	NMEAName   string
 	Thresholds health.Thresholds
 	Version    string
 	// PulseRate reads the pulse's input edges a second (pps.Counter.Rate);
@@ -159,7 +162,14 @@ func (s *Sampler) Step(ctx context.Context, now time.Time) {
 			rate = &r
 		}
 	}
-	res := health.Evaluate(health.Input{Chrony: st, ChronyErr: err, Fix: fix, PulseName: s.cfg.PulseName, PulseRate: rate}, s.cfg.Thresholds)
+	reportAge := time.Duration(-1)
+	if !g.FixSeen.IsZero() {
+		reportAge = now.Sub(g.FixSeen)
+	}
+	res := health.Evaluate(health.Input{
+		Chrony: st, ChronyErr: err, Fix: fix, PulseName: s.cfg.PulseName, PulseRate: rate,
+		GPSConnected: g.Connected, GPSReportAge: reportAge, NMEAName: s.cfg.NMEAName,
+	}, s.cfg.Thresholds)
 
 	smp := Sample{T: now, Level: res.Level, SatsUsed: g.Used(), SatsSeen: len(g.Satellites), Fix: fix}
 	snap := &Snapshot{T: now, Health: res, GPS: g, Fix: fix, PulseRate: rate}
