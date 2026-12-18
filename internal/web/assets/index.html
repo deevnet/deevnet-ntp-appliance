@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NTP Appliance</title>
+<link rel="stylesheet" href="/assets/style.css">
+<script src="/assets/app.js" defer></script>
+</head>
+<body>
+<main class="viz-root">
+  <header class="top">
+    <h1>NTP Appliance <span id="host" class="muted"></span></h1>
+    <p class="muted">Read-only. Updated every reading (16 s). <span id="updated"></span></p>
+  </header>
+
+  <section class="status" aria-live="polite">
+    <div id="badge" class="badge" data-level="unknown">
+      <span class="icon" aria-hidden="true">…</span>
+      <span class="label">Waiting for the first reading</span>
+    </div>
+    <ul id="reasons" class="reasons"></ul>
+  </section>
+
+  <section class="tiles" aria-label="Now">
+    <div class="tile"><div class="tlabel">Pulse offset</div><div class="tvalue" id="t-offset">–</div></div>
+    <div class="tile"><div class="tlabel">Pulse jitter (std dev)</div><div class="tvalue" id="t-jitter">–</div></div>
+    <div class="tile"><div class="tlabel">Stratum</div><div class="tvalue" id="t-stratum">–</div></div>
+    <div class="tile"><div class="tlabel">Source in use</div><div class="tvalue" id="t-source">–</div></div>
+    <div class="tile"><div class="tlabel">GPS fix</div><div class="tvalue" id="t-fix">–</div></div>
+    <div class="tile"><div class="tlabel">Satellites used / seen</div><div class="tvalue" id="t-sats">–</div></div>
+    <div class="tile"><div class="tlabel">Frequency error</div><div class="tvalue" id="t-freq">–</div></div>
+  </section>
+
+  <section aria-label="History">
+    <div class="filters" role="radiogroup" aria-label="Range">
+      <button type="button" class="range" data-range="1h" aria-pressed="true">Last hour</button>
+      <button type="button" class="range" data-range="1d" aria-pressed="false">Last day</button>
+      <button type="button" class="range" data-range="30d" aria-pressed="false">Last 30 days</button>
+      <button type="button" id="table-toggle" aria-pressed="false">Show as table</button>
+    </div>
+    <div id="charts" class="charts">
+      <figure class="chart" data-measure="offset">
+        <figcaption><strong>Pulse offset</strong> <span class="muted">median, with the range in each point</span></figcaption>
+        <canvas></canvas>
+      </figure>
+      <figure class="chart" data-measure="jitter">
+        <figcaption><strong>Pulse jitter</strong> <span class="muted">chrony's standard deviation of the pulse</span></figcaption>
+        <canvas></canvas>
+      </figure>
+      <figure class="chart" data-measure="freq">
+        <figcaption><strong>Frequency error</strong> <span class="muted">of the system clock, ppm</span></figcaption>
+        <canvas></canvas>
+      </figure>
+    </div>
+    <div id="series-table" class="table-wrap" hidden>
+      <table>
+        <thead><tr><th>Time</th><th>Offset (median)</th><th>Offset range</th><th>Jitter (median)</th><th>Frequency (ppm)</th><th>Health</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div id="tooltip" class="tooltip" hidden></div>
+  </section>
+
+  <div class="two">
+    <section aria-label="Sky">
+      <h2>Sky</h2>
+      <canvas id="sky" class="sky" aria-label="Satellites by direction and elevation"></canvas>
+      <div class="table-wrap">
+        <table id="sats">
+          <thead><tr><th>PRN</th><th>In fix</th><th>Elevation</th><th>Azimuth</th><th>Signal (dB-Hz)</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section aria-label="Sources and clients">
+      <h2>Sources</h2>
+      <div class="table-wrap">
+        <table id="sources">
+          <thead><tr><th>Source</th><th>State</th><th>Stratum</th><th>Reach</th><th>Last offset</th><th>Std dev</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <h2>Clients</h2>
+      <p id="clients-note" class="muted"></p>
+      <div class="table-wrap">
+        <table id="clients">
+          <thead><tr><th>Address</th><th>Requests</th><th>Dropped</th><th>Interval</th><th>Last seen</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <section aria-label="Events">
+    <h2>Events</h2>
+    <div class="table-wrap">
+      <table id="events">
+        <thead><tr><th>Time (UTC)</th><th>What</th><th>From</th><th>To</th><th>Detail</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <footer class="muted" id="version"></footer>
+</main>
+</body>
+</html>
