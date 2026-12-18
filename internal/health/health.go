@@ -4,6 +4,7 @@ package health
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/deevnet/deevnet-ntp-appliance/internal/chrony"
 	"github.com/deevnet/deevnet-ntp-appliance/internal/gpsd"
@@ -54,7 +55,28 @@ type Input struct {
 	// Edges a second on the pulse's input, from the kernel's counter; nil
 	// when not measured (the first reading, or no counter).
 	PulseRate *float64
+	// gpsd: whether the console is connected to it, and how long since its
+	// last report (negative if none yet).
+	GPSConnected bool
+	GPSReportAge time.Duration
+	// The name chronyd gives the NMEA reference clock gpsd feeds; empty
+	// skips the check of that feed.
+	NMEAName string
 }
+
+// Link is one step of the chain the time comes through, for the page.
+type Link struct {
+	Name   string `json:"name"`
+	OK     bool   `json:"ok"`
+	Detail string `json:"detail"`
+}
+
+// A sample older than this means a source has stopped feeding chronyd: four
+// of the pulse's 16-s polls.
+const staleAfter = 64 * time.Second
+
+// gpsd reports about once a second.
+const gpsdSilentAfter = 10 * time.Second
 
 // The pulse's signal, judged from its edge rate rather than from chronyd.
 const (
@@ -81,6 +103,8 @@ type Result struct {
 	PulseSignal string `json:"pulse_signal"`
 	Source      string `json:"source"`
 	Fix3D       bool   `json:"fix_3d"`
+	// The chain from the GPS to chronyd, link by link.
+	Chain []Link `json:"chain"`
 }
 
 // Evaluate applies the thresholds to one reading.
@@ -108,20 +132,75 @@ func Evaluate(in Input, th Thresholds) Result {
 		}
 	}
 
+	link := func(name string, ok bool, detail string) {
+		r.Chain = append(r.Chain, Link{Name: name, OK: ok, Detail: detail})
+	}
+
+	// gpsd, before chronyd, so the chain reads from the GPS down.
+	gpsdOK := in.GPSConnected && in.GPSReportAge >= 0 && in.GPSReportAge <= gpsdSilentAfter
+	switch {
+	case !in.GPSConnected:
+		link("gpsd", false, "not answering")
+		worsen(Red, "gpsd is not answering")
+	case in.GPSReportAge < 0:
+		link("gpsd", false, "connected, no report yet")
+	case in.GPSReportAge > gpsdSilentAfter:
+		link("gpsd", false, fmt.Sprintf("no report for %d s", int(in.GPSReportAge.Seconds())))
+		worsen(Red, fmt.Sprintf("gpsd has sent no report for %d s: is the GPS powered?", int(in.GPSReportAge.Seconds())))
+	default:
+		link("gpsd", true, "reporting")
+	}
+	switch r.PulseSignal {
+	case SignalOK:
+		link("pulse on the wire", true, "one edge a second")
+	case SignalNoise:
+		link("pulse on the wire", false, "noise")
+	case SignalNone:
+		link("pulse on the wire", false, "no edges")
+	}
+
 	if in.ChronyErr != nil {
+		link("chrony", false, "not answering")
 		worsen(Red, "chrony is not answering")
 		r.Source = ""
 		return r
 	}
+	link("chrony", true, "answering")
 	tr := in.Chrony.Tracking
 	r.Source = tr.RefName
+
+	// gpsd's time into chronyd: it numbers the pulse's seconds, so without
+	// it chronyd takes no pulse samples. gpsd can stop feeding it while still
+	// reporting (seen after the GPS lost power and came back a day out).
+	if in.NMEAName != "" {
+		if n, ok := in.Chrony.Source(in.NMEAName); ok {
+			if n.Samples == 0 || time.Duration(n.LastRx)*time.Second > staleAfter {
+				link("gpsd → chrony", false, fmt.Sprintf("last time of day %d s ago", n.LastRx))
+				if r.Fix3D && gpsdOK {
+					worsen(Red, fmt.Sprintf("gpsd is not passing the time to chrony: its last %s sample is %d s old", in.NMEAName, n.LastRx))
+				}
+			} else {
+				link("gpsd → chrony", true, fmt.Sprintf("time of day %d s ago", n.LastRx))
+			}
+		} else {
+			link("gpsd → chrony", false, "chrony has no "+in.NMEAName+" source")
+		}
+	}
 	if !tr.Synced {
 		worsen(Red, "chrony is not synchronised")
 	}
 
 	pulse, found := in.Chrony.Source(in.PulseName)
-	r.PulseSelected = found && pulse.Selected
+	// chronyd keeps a pulse it preferred selected long after its samples
+	// stop, coasting on the last: selected is not enough.
+	stale := found && time.Duration(pulse.LastRx)*time.Second > staleAfter
+	r.PulseSelected = found && pulse.Selected && !stale
+	if found {
+		link("chrony's pulse sample", !stale, fmt.Sprintf("%d s ago", pulse.LastRx))
+	}
 	switch {
+	case found && pulse.Selected && stale:
+		worsen(Red, fmt.Sprintf("chrony has taken no pulse sample for %d s; it is coasting on the last", pulse.LastRx))
 	case !found:
 		worsen(Red, fmt.Sprintf("chrony has no %s source", in.PulseName))
 	case !pulse.Selected:
@@ -142,7 +221,7 @@ func Evaluate(in Input, th Thresholds) Result {
 	}
 
 	if !r.Fix3D {
-		if r.PulseSelected {
+		if r.PulseSelected && r.PulseSignal != SignalNone && r.PulseSignal != SignalNoise {
 			worsen(Amber, "no 3D fix; the pulse still holds")
 		} else {
 			worsen(Amber, "no 3D fix")
