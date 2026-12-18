@@ -51,26 +51,61 @@ type Input struct {
 	Fix int
 	// The name chronyd gives the pulse's reference clock.
 	PulseName string
+	// Edges a second on the pulse's input, from the kernel's counter; nil
+	// when not measured (the first reading, or no counter).
+	PulseRate *float64
 }
+
+// The pulse's signal, judged from its edge rate rather than from chronyd.
+const (
+	SignalOK      = "ok"
+	SignalNone    = "none"
+	SignalNoise   = "noise"
+	SignalUnknown = "unknown"
+)
+
+// A real pulse gives one edge a second. The bounds leave room for a reading
+// that straddles an edge; hum gives 50 to 120.
+const (
+	minPulseRate = 0.5
+	maxPulseRate = 1.5
+)
 
 // Result is the level and the reasons for it, worst first.
 type Result struct {
 	Level   Level    `json:"level"`
 	Reasons []string `json:"reasons"`
 	// The facts the events follow.
-	PulseSelected bool   `json:"pulse_selected"`
-	Source        string `json:"source"`
-	Fix3D         bool   `json:"fix_3d"`
+	PulseSelected bool `json:"pulse_selected"`
+	// SignalOK, SignalNone, SignalNoise or SignalUnknown.
+	PulseSignal string `json:"pulse_signal"`
+	Source      string `json:"source"`
+	Fix3D       bool   `json:"fix_3d"`
 }
 
 // Evaluate applies the thresholds to one reading.
 func Evaluate(in Input, th Thresholds) Result {
-	r := Result{Level: Green, Fix3D: in.Fix >= gpsd.Mode3D}
+	r := Result{Level: Green, Fix3D: in.Fix >= gpsd.Mode3D, PulseSignal: SignalUnknown}
 	worsen := func(l Level, reason string) {
 		if l.rank() > r.Level.rank() {
 			r.Level = l
 		}
 		r.Reasons = append(r.Reasons, reason)
+	}
+
+	// The wire first: it is judged whatever chronyd says, because chronyd
+	// keeps a noisy pulse selected.
+	if in.PulseRate != nil {
+		switch rate := *in.PulseRate; {
+		case rate > maxPulseRate:
+			r.PulseSignal = SignalNoise
+			worsen(Red, fmt.Sprintf("the pulse's input is noise: %.0f edges a second, not 1 (a loose wire?)", rate))
+		case rate < minPulseRate:
+			r.PulseSignal = SignalNone
+			worsen(Red, "no pulse on the pulse's input")
+		default:
+			r.PulseSignal = SignalOK
+		}
 	}
 
 	if in.ChronyErr != nil {

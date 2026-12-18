@@ -62,3 +62,29 @@ func TestUnsynchronisedIsRed(t *testing.T) {
 		t.Fatalf("level %s, want red", r.Level)
 	}
 }
+
+func rate(r float64) *float64 { return &r }
+
+// A loose wire on the pulse's input picks up mains hum; chronyd's filter
+// averages it to about zero and keeps the pulse selected. The edge rate is
+// what tells.
+func TestPulseRate(t *testing.T) {
+	for _, c := range []struct {
+		rate  *float64
+		level Level
+		sig   string
+	}{
+		{nil, Green, SignalUnknown},
+		{rate(1.0), Green, SignalOK},
+		{rate(0.94), Green, SignalOK},
+		{rate(64), Red, SignalNoise},
+		{rate(0), Red, SignalNone},
+	} {
+		good := &chrony.Source{Name: "PPS", Selected: true, StdDev: 0.2e-6, Samples: 8}
+		in := Input{Chrony: status(good, "PPS", 1), Fix: 3, PulseName: "PPS", PulseRate: c.rate}
+		r := Evaluate(in, Default)
+		if r.Level != c.level || r.PulseSignal != c.sig || !r.PulseSelected {
+			t.Errorf("rate %v: %+v", c.rate, r)
+		}
+	}
+}
